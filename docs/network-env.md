@@ -7,7 +7,7 @@ docker compose logs -f victim web # follow specific logs (victim and web in this
 docker compose restart victim # restart one container
 docker compose down # stop + remove everything
 ```
-## Seeing & talking between containers
+## 1. Seeing & talking between containers
 
 ```bash
 # discovery
@@ -30,7 +30,7 @@ docker compose exec attacker tcpdump -i eth0 -nA 'tcp port 80' # with payloads (
 docker compose stats
 ```
 
-## 4. Confirm it's working
+## 2. Confirm it's working
 
 ```bash
 docker compose logs --tail=15 victim    # GET http -> 200, POST /login -> 200
@@ -38,7 +38,7 @@ docker compose logs --tail=15 web       # [web] CREDENTIALS over HTTP: {...}
 docker compose exec attacker ping -c2 10.10.10.5
 docker compose exec attacker nmap -sn 10.10.10.0/24    # sees .2 .3 .5
 ```
-## 5. Working with the containers
+## 3. Working with the containers
 
 Do everything from *inside* a container (the attacker has all the tools). They can be expanded on by adding to its specific docker file:
 
