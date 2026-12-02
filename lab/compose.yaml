@@ -28,6 +28,7 @@ services:
     environment:
       - PYTHONPATH=/opt/mitm/src
     networks: { lab: { ipv4_address: 10.10.10.2 } }
+    dns: ["10.10.10.4"]
     tty: true 
     stdin_open: true
     command: ["sleep", "infinity"]
@@ -36,26 +37,26 @@ services:
     build: ./victim
     container_name: victim
     networks: { lab: {ipv4_address: 10.10.10.3 } }
-    command: ["python3", "client.py", "--resolver", "10.10.10.4", "--url", "http://10.10.10.5/", "--interval", "5"]
-    #! TODO: change to domain name after implementing DNS
-    depends_on: [web]
-    #add dns after implementing it
+    command: ["python3", "client.py", "--resolver", "10.10.10.4", "--url", "http://site.lab/", "--interval", "5"]
+    dns: ["10.10.10.4"]
+    depends_on: [web, dns, auth-dns]
   web:
     build: ./web
     container_name: web
     command: ["python3", "server.py"]
     networks: { lab: { ipv4_address: 10.10.10.5 } }
 
-# Disabled for now, not needed for ARP poisoning
-#  dns:
-#    build: ./dns
-#    container_name: dns
-#    # recusrive resolver, forwards everything to auth server to enable the DNS attack surface
-#    command: ["python3", "dnsd.py", "--upstream", "site.lab=10.10.10.6"]
-#    networks: { lab: { ipv4_address: 10.10.10.4 } }
-#
-#  auth-dns:
-#    build: ./dns
-#    container_name: auth-dns
-#    # authoratie resolver for site.lab
-#    command: ["python3", "dnsd.py", "--zone", "site.lab=10.10.10.5"]
+  dns: # recursive resolver that the victim trusts
+    build: ./dns
+    container_name: dns
+    cap_add: [NET_ADMIN, NET_RAW] # enables tcpdump
+    command: ["python3", "dnsd.py", "--upstream", "site.lab=10.10.10.6", "--fixed-sport", "3637"]
+    # we use a fixed port to model a pre-RFC-5452 resolver, so off-path DNS poisoning becomes viable
+    networks: { lab: { ipv4_address: 10.10.10.4 } }
+
+  auth-dns:     # authorative source for site.lab
+    build: ./dns
+    container_name: auth-dns
+    command: ["python3", "dnsd.py", "--zone", "site.lab=10.10.10.5", "--answer-delay", "1500"]
+    # we slightly increase the blind race window so the flood has time to cover all 2^16 TXIDs
+    networks: { lab: { ipv4_address: 10.10.10.6 } }
