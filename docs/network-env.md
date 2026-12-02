@@ -1,5 +1,7 @@
 # Starting up the network
-Make sure that you have **Docker Desktop** installed, you can find it [here](https://www.docker.com/products/docker-desktop/)
+Make sure that you have **Docker Desktop** installed, you can find it [here](https://www.docker.com/products/docker-desktop/). 
+Start by opening up a separate terminal and moving into `DNS2Shell/lab`. Then:
+
 ```bash
 docker compose up --build -d # build images + start in background
 docker compose ps # list containers and their status

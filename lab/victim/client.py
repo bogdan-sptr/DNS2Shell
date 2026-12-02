@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-Naive client, which resolves the target via the IP address and the LAB resolver 
-later on so DNS poisoning is visible end-to-end (#! TODO: update this once DNS is implemented
-). Simply browses over HTTPS + HTTP and submits fake creds on the webserver.
+Naive client, which resolves the target via either the IP address and DNS resolutions
+using the recursive dns server. 
+Simply browses over HTTPS + HTTP and submits fake creds on the webserver.
 Made to have as much traffic so the attacker can always sniff strip or poison something.
 """
 
