@@ -3,8 +3,9 @@
 Dual-role DNS server, both for the authoritative and recursive implementation.
 Can widen the blind race window using the --answer-delay argument in the Dockerfile.
 Every query / miss / cache insert is logged so the cache is observable.
+Serves on both UDP and TCP/53 through a single select loop, so TCP and UDP share one cache and reply logic.
 """
-import argparse, random, socket, time
+import argparse, random, socket, time, select
 from dnslib import DNSRecord, RR, QTYPE, A, RCODE
 
 TTL = 30
@@ -20,13 +21,60 @@ def parse_map(items):
         m[name.rstrip(".").lower()] = ip
     return m
 
-def serve_auth(zone, args):
-    # accept traffic on all interfaces for port 53 
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    s.bind(("0.0.0.0", 53))
-    log(f"authoritative {list(zone)} with answer-delay={args.answer_delay} ms")
+def listen_both_TCP_and_UDP():
+    """
+    Get the response for every DNS request on either UDP/53 or TCP/53,
+    where respond(reply_bytes) sends the answer back over whichever transport it first arrived on,
+    adding the 2 byte prefix DNS-over-TCP requires.
+    """
+    udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    udp.bind(("0.0.0.0", 53))
+    tcp = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    tcp.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    tcp.bind(("0.0.0.0", 53))
+    tcp.listen(16)
     while True:
-        data, peer = s.recvfrom(4096)
+        # watch both and handle whichever is ready on one thread
+        # CACHE is touched sequentially so no locks
+        ready, _, _ = select.select([udp, tcp], [], [])
+        for sock in ready:
+            if sock is udp:
+                data, peer = udp.recvfrom(4096)
+                yield data, lambda reply, peer=peer: udp.sendto(reply, peer)
+            else:
+                conn, _ = tcp.accept()
+                # for half-open connections
+                conn.settimeout(3)
+                try:
+                    hdr = conn.recv(2) # the 2 byte prefix
+                    if len(hdr) < 2:
+                        conn.close()
+                        continue
+                    n = int.from_bytes(hdr, 'big')
+                    body = b""
+                    while len(body) < n:
+                        chunk = conn.recv(n - len(body))
+                        if not chunk:
+                            break
+                        body += chunk
+                except OSError:
+                    conn.close()
+                    continue
+                # client hung up
+                if len(body) < n:
+                    conn.close()
+                    continue
+
+                def respond(reply, conn=conn):
+                    conn.sendall(len(reply).to_bytes(2, "big") + reply)
+                    conn.close()
+                
+                yield body, respond
+
+def serve_auth(zone, args):
+    # accept traffic on all interfaces for port 53, using the requested scheme 
+    log(f"authoritative {list(zone)} with answer-delay={args.answer_delay} ms (UDP&TCP)")
+    for data, respond in listen_both_TCP_and_UDP():
         req = DNSRecord.parse(data)
         name = str(req.q.qname).rstrip(".").lower()
         reply = req.reply()
@@ -37,7 +85,7 @@ def serve_auth(zone, args):
             reply.header.rcode = RCODE.NXDOMAIN
         if args.answer_delay:
             time.sleep(args.answer_delay / 1000.0)
-        s.sendto(reply.pack(), peer)
+        respond(reply.pack())
 
 def ask_upstream(qname, upstream_ip, args):
     # in case we want to remove this entropy add --fixed-txid in the compose
@@ -73,11 +121,9 @@ def ask_upstream(qname, upstream_ip, args):
     return None
 
 def serve_recursive(upstreams, args):
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    s.bind(("0.0.0.0", 53))
-    log(f"recursive {upstreams} fixed_txid={args.fixed_txid} fixed_sport={args.fixed_sport}")
-    while True:
-        data, peer = s.recvfrom(4096)
+    log(f"recursive {upstreams} fixed_txid={args.fixed_txid} fixed_sport={args.fixed_sport} (UDP&TCP)")
+    # we apply the same reply logic for both modes of transportation
+    for data, respond in listen_both_TCP_and_UDP():
         req = DNSRecord.parse(data)
         name = str(req.q.qname).rstrip(".").lower()
         key = (name, req.q.qtype)
@@ -87,24 +133,25 @@ def serve_recursive(upstreams, args):
             ip, ttl_left = hit[0], int(hit[1] - now)
             log(f"HIT {name} -> {ip}")
         else:
+            # query upstream, once every TTL (30s)
             zone = next((z for z in upstreams if name == z or name.endswith("." + z)), None)
             if not zone:
                 r = req.reply()
                 r.header.rcode = RCODE.NXDOMAIN
-                s.sendto(r.pack(), peer)
+                respond(r.pack())
                 continue
             ip = ask_upstream(name, upstreams[zone], args)
             if ip is None:
                 r = req.reply()
                 r.header.rcode = RCODE.SERVFAIL
-                s.sendto(r.pack(), peer)
+                respond(r.pack())
                 continue
             CACHE[key] = (ip, now + TTL)
             ttl_left = TTL
             log(f"CACHE INSERT {name} -> {ip}")
         reply = req.reply()
         reply.add_answer(RR(req.q.qname, QTYPE.A, rdata=A(ip), ttl=ttl_left))
-        s.sendto(reply.pack(), peer)
+        respond(reply.pack())
 
 def main():
     ap = argparse.ArgumentParser()

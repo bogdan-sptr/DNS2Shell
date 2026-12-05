@@ -45,7 +45,7 @@ def main():
                 page = urllib.request.urlopen(landing, timeout=5).read().decode(errors="replace")
                 print(f"[victim] GET http://{host}/ (resolved {ip}) ok", flush=True)
 
-                # we follow the link as served so MitM rewriting submits the credentials in cleartext
+                # we follow the link as served so MitM rewriting submits the credentials in HTTP
                 m = re.search(r'href="(https?://[^"]*?)/login"', page)
                 login_scheme = "https" if (m and m.group(1).startswith("https")) else "http"
                 body = urllib.parse.urlencode({"user": "bob", "password": "S3CreT_PassW0rD"}).encode()
