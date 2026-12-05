@@ -1,56 +1,22 @@
-# Starting up the network
-Make sure that you have **Docker Desktop** installed, you can find it [here](!https://www.docker.com/products/docker-desktop/)
-```bash
-docker compose up --build -d # build images + start in background
-docker compose ps # list containers and their status
-docker compose logs -f victim web # follow specific logs (victim and web in this case) Ctrl+C to stop following
-docker compose restart victim # restart one container
-docker compose down # stop + remove everything
-```
-## Seeing & talking between containers
+# DNS2Shell's Automated MITM Toolkit
 
-**Key rule:** the lab is `internal`, so you generally **cannot reach 10.10.10.0/24 from your
-host** — do everything from *inside* a container, usually the attacker (it has the tools).
+**Lab on Offensive Security Project**
 
-```bash
-# discovery
-docker compose exec attacker nmap -sn 10.10.10.0/24            # who's alive
-docker compose exec attacker nmap -sV -p80,443 10.10.10.5      # what web runs
-docker compose exec attacker nmap -sU -p53 10.10.10.4          # DNS (once enabled)
+Designing and implementing an automated man-in-the-middle tool that combines and has the capability to chain
+three classic LAN attacks. These include : **ARP cache poisoning**, **DNS cache poisoning** and **SSL stripping** into a single
+automated workflow which can be deployed inside any local network. Where other previous tools, such as Ettercap, leave the
+attacker to wire these different stages together, we aim to implement a seamless and straightforward tool that an 
+attacker can use to take over communication inside any network they have access to.
 
-# connectivity / services
-docker compose exec attacker ping -c3 10.10.10.5
-docker compose exec attacker curl -s -i http://10.10.10.5/     # hit web over HTTP
-docker compose exec attacker curl -skI https://10.10.10.5/     # HTTPS headers (self-signed -> -k)
-docker compose exec attacker dig @10.10.10.4 site.lab +short   # ask the resolver (once enabled)
+## The tool
 
-# look at Layer 2 / sniff (MUST be inside a container; the host can't see this net)
-docker compose exec victim ip neigh                            # a host's ARP cache
-docker compose exec attacker tcpdump -i eth0 -n                # live capture
-docker compose exec attacker tcpdump -i eth0 -nA 'tcp port 80' # with payloads (see cleartext creds)
+The entire implementation lives inside `src/mitm_project/`, which is mounted on the `attacker` host inside the isolated network environment.
 
-# resource use
-docker compose stats
-```
+## The Network Environment
 
-## 4. Confirm it's working
+The development and testing of the tool are all performed in an isolated network environemnt composed of 5 hosts (attacker, victim,
+recursive DNS resolver, authoritative DNS server and a HTTP/HTTPS web server that the victim interacts with). The environment has been built
+such that all three attacks can be demonstrated within the same session, as expected in a real scenario.
 
-```powershell
-docker compose logs --tail=15 victim    # GET http -> 200, POST /login -> 200
-docker compose logs --tail=15 web       # [web] CREDENTIALS over HTTP: {...}
-docker compose exec attacker ping -c2 10.10.10.5
-docker compose exec attacker nmap -sn 10.10.10.0/24    # sees .2 .3 .5
-```
-## 5. Working with the containers
-
-**You cannot reach `10.10.10.0/24` from Windows directly** — the network is `internal`. Do
-everything from *inside* a container (the attacker has all the tools):
-
-```powershell
-docker compose exec attacker bash          # shell on the attacker (use `sh` on the others)
-# then, inside:
-#   nmap -sn 10.10.10.0/24
-#   curl -s -i http://10.10.10.5/
-#   tcpdump -i eth0 -nA 'tcp port 80'
-#   exit        (leaves the container running)
-```
+More information regarding the network environment can be found [here](docs/network-env.md), such as the network topology, commonly used commands, as well as 
+the design rationale.
