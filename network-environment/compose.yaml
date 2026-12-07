@@ -11,7 +11,7 @@ name: offsec-project-network
 networks:
   lab:
     driver: bridge
-    internal: True
+    internal: true
     ipam:
       config:
         - subnet: 10.10.10.0/24

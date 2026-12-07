@@ -23,6 +23,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/html")
         self.send_header("Content-Length", str(len(body)))
+        # We dont send a Strict-Transport-Security header
+        # SSL stripping is not prevented
         self.end_headers()
         self.wfile.write(body)
 
@@ -32,7 +34,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         n = int(self.headers.get("Content-Length", 0))
         creds = parse_qs(self.rfile.read(n).decode(errors="replace"))
+        # scheme derived from whether the socket has TLS enabled
         scheme = "HTTPS" if isinstance(self.connection, ssl.SSLSocket) else "HTTP"
+        # if over HTTP then downgrade worked
         print(f"[web] CREDENTIALS over {scheme}: {creds}", flush=True)
         self._send(b"<p>logged in</p>")
 
